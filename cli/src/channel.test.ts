@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 
 const src = import.meta.dirname;
@@ -26,13 +26,12 @@ function probe(channel: "production" | "dev", home: string, body: string, env: R
 import { EXTENSION_ID, install } from ${JSON.stringify(join(src, "install.ts"))};
 import { socketDir } from ${JSON.stringify(join(src, "paths.ts"))};
 import { BridgeClient } from ${JSON.stringify(join(src, "client.ts"))};
-import { publishedVersion } from ${JSON.stringify(join(src, "release.ts"))};
 import { writePiExtension } from ${JSON.stringify(join(src, "pi-extension.ts"))};
-void NATIVE_HOST_NAME, EXTENSION_ID, install, socketDir, publishedVersion, writePiExtension, BridgeClient;
+void NATIVE_HOST_NAME, EXTENSION_ID, install, socketDir, writePiExtension, BridgeClient;
 process.stdout.write(JSON.stringify(${body}));
 `,
 	);
-	const { SITEGEIST_SOCKET_DIR: _socket, SITEGEIST_UPDATE_DIR: _update, ...inherited } = process.env;
+	const { SITEGEIST_SOCKET_DIR: _socket, ...inherited } = process.env;
 	const result = spawnSync(process.execPath, ["--import", "tsx", file], {
 		cwd: join(src, ".."),
 		encoding: "utf8",
@@ -71,28 +70,20 @@ test("production keeps its host name, socket folder and id; dev has its own", ()
 
 test("dev install registers the dev host and leaves every production file as it was", () => {
 	const home = mkdtempSync(join(work, "home-"));
-	// One browser folder for each platform install.ts knows, plus Helium (external installs).
+	// One browser folder for each platform install.ts knows.
 	for (const dir of ["Library/Application Support/Google/Chrome", "Library/Application Support/net.imput.helium", ".config/google-chrome"]) {
 		mkdirSync(join(home, dir), { recursive: true });
 	}
-	// A release published on this machine: production also writes Helium's external-install file.
-	const updates = mkdtempSync(join(work, "updates-"));
-	writeFileSync(join(updates, "updates.xml"), `<gupdate><app appid="${PRODUCTION_ID}"><updatecheck codebase="file:///x.crx" version="1.2.400" /></app></gupdate>`);
-	const env = { SITEGEIST_UPDATE_DIR: updates };
-
-	probe("production", home, "install()", env);
+	probe("production", home, "install()");
 	const before = snapshot(home);
 	assert.ok([...before.keys()].some((k) => k.endsWith("NativeMessagingHosts/ai.sitegeist.bridge.json")));
 
-	assert.equal(probe("dev", home, "publishedVersion() ?? null", env), null);
-	assert.equal(probe("production", home, "publishedVersion() ?? null", env), "1.2.400");
-	probe("dev", home, "install()", env);
+	probe("dev", home, "install()");
 	const afterDev = snapshot(home);
 
 	for (const [path, content] of before) assert.equal(afterDev.get(path), content, `${path} changed`);
 	const added = [...afterDev.keys()].filter((k) => !before.has(k)).sort();
 	assert.ok(added.includes(".config/sitegeist/host-dev"), added.join(", "));
-	assert.ok(!added.some((k) => k.includes("External Extensions")), added.join(", "));
 	const manifests = added.filter((k) => k.endsWith("/NativeMessagingHosts/ai.sitegeist.bridge.dev.json"));
 	assert.equal(manifests.length, added.length - 1, added.join(", "));
 	assert.ok(manifests.length >= 1);
@@ -102,6 +93,35 @@ test("dev install registers the dev host and leaves every production file as it 
 		assert.deepEqual(manifest.allowed_origins, [`chrome-extension://${DEV_ID}/`]);
 		assert.equal(manifest.path, join(home, ".config/sitegeist/host-dev"));
 	}
+});
+
+test("install leaves a self-hosted copy's files as they were, Helium's External Extensions file first", () => {
+	const home = mkdtempSync(join(work, "home-"));
+	for (const dir of ["Library/Application Support/net.imput.helium", ".config/google-chrome"]) {
+		mkdirSync(join(home, dir), { recursive: true });
+	}
+	// A Mac whose browsers still run the self-hosted copy. Helium uninstalls an external extension,
+	// and deletes its data, when this file goes; earlier releases of `install` wrote it.
+	const release = join(home, ".local/share/sitegeist/extension");
+	const seeded = new Map<string, Buffer>([
+		[
+			join(home, "Library/Application Support/net.imput.helium/External Extensions", `${PRODUCTION_ID}.json`),
+			Buffer.from(`${JSON.stringify({ external_update_url: `file://${join(release, "updates.xml")}` }, null, 2)}\n`),
+		],
+		[join(release, "updates.xml"), Buffer.from(`<gupdate><app appid="${PRODUCTION_ID}"><updatecheck version="1.2.378" /></app></gupdate>\n`)],
+		[join(release, "sitegeist-1.2.378.crx"), Buffer.from([0x43, 0x72, 0x32, 0x34, 3, 0, 0, 0])],
+	]);
+	for (const [path, bytes] of seeded) {
+		mkdirSync(dirname(path), { recursive: true });
+		writeFileSync(path, bytes);
+	}
+
+	for (const run of ["install()", "install({ force: true })"]) {
+		probe("production", home, run);
+		for (const [path, bytes] of seeded) assert.ok(readFileSync(path).equals(bytes), `${run} changed ${path}`);
+	}
+	// The installs ran against this home: they wrote the host manifests beside the seeded files.
+	assert.ok([...snapshot(home).keys()].some((k) => k.endsWith("NativeMessagingHosts/ai.sitegeist.bridge.json")));
 });
 
 test("the dev pi extension has its own file, sockets and tool names", () => {
