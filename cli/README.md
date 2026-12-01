@@ -130,8 +130,9 @@ results cost, and how that was measured: [docs/mcp-token-plan.md](../docs/mcp-to
 `run_js` takes one expression (a promise is awaited). Statements go in an IIFE:
 `(() => { const rows = [...document.querySelectorAll("tr")]; return rows.length; })()`.
 
-`sitegeist update` asks every running browser's extension to check the Chrome Web Store now;
-the extension reloads itself once an update is downloaded. A check that finds nothing makes
+`sitegeist update` asks each connected browser to check the extension's own update address now
+(the Chrome Web Store's, for a copy installed from the store); the extension reloads itself
+once an update is downloaded. A check that finds nothing makes
 Chrome answer `throttled` for a few hours, so run it after a version is published.
 
 `cdp` sends a raw Chrome DevTools Protocol command to the session's current tab (emulation,

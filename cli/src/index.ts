@@ -26,7 +26,8 @@ Usage:
   sitegeist status          Show whether the extension is reachable
   sitegeist browsers        List the browsers with a live bridge (SITEGEIST_BROWSER=<name> picks one)
   sitegeist reload          Reload the extension (picks up a rebuilt dist-chrome)
-  sitegeist update          Ask every running browser to check the Chrome Web Store for a newer sitegeist now
+  sitegeist update          Ask each connected browser to check the extension's update address now
+                            (the Chrome Web Store's, for a copy installed from the store)
   sitegeist allow <host>    Allow agents to open a site (subdomains included)
   sitegeist yolo            Allow agents to open ANY site, no per-site prompts (default)
   sitegeist ask             Require a prompt before agents open an un-allowed site
@@ -193,9 +194,10 @@ async function main(): Promise<void> {
 			if (CHANNEL_NAME !== "production") {
 				throw new Error(`The dev channel has no release to update to: run \`npm run ${CHANNEL.buildScript}\`, then \`${CHANNEL.command} reload\`.`);
 			}
-			// Every running browser has its own host. Browsers check the store on their own every few
-			// hours; this asks once now. A check that finds nothing makes Chrome answer `throttled` to
-			// further requests for a few hours, so run it after a version is published, not on a timer.
+			// Every running browser has its own host. Each browser checks the extension's update address
+			// (the store's, for a store copy) on its own every few hours; this asks once now. A check that
+			// finds nothing makes Chrome answer `throttled` to further requests for a few hours, so run it
+			// after a version is published, not on a timer.
 			const sockets = listSockets();
 			if (sockets.length === 0) throw new Error("No running browser has the extension connected");
 			for (const path of sockets) {

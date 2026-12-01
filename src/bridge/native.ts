@@ -414,7 +414,7 @@ function onHostMessage(message: HostToExt): void {
 				return;
 			}
 			if (message.method === "bridge.update") {
-				// `sitegeist update`: one store check now; onUpdateAvailable applies the update.
+				// `sitegeist update`: one check of the extension's update address now; onUpdateAvailable applies the update.
 				checkForUpdate(trace, "sitegeist update")
 					.then(({ status, version }) => ({
 						result: { status, available: version ?? null, installed: chrome.runtime.getManifest().version },
