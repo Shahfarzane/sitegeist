@@ -52,6 +52,17 @@ function snapshot(dir: string, prefix = ""): Map<string, string> {
 	return files;
 }
 
+/** Every file under `dir`, relative path to bytes. */
+function files(dir: string, prefix = ""): Map<string, Buffer> {
+	const found = new Map<string, Buffer>();
+	for (const name of readdirSync(dir)) {
+		const path = join(dir, name);
+		if (statSync(path).isDirectory()) for (const [k, v] of files(path, `${prefix}${name}/`)) found.set(k, v);
+		else found.set(`${prefix}${name}`, readFileSync(path));
+	}
+	return found;
+}
+
 test("production keeps its host name, socket folder and id; dev has its own", () => {
 	const home = mkdtempSync(join(work, "home-"));
 	const user = userInfo().username;
@@ -95,33 +106,49 @@ test("dev install registers the dev host and leaves every production file as it 
 	}
 });
 
-test("install leaves a self-hosted copy's files as they were, Helium's External Extensions file first", () => {
+test("install writes only its launcher and host manifests, and leaves a self-hosted copy's files as they were", () => {
 	const home = mkdtempSync(join(work, "home-"));
 	for (const dir of ["Library/Application Support/net.imput.helium", ".config/google-chrome"]) {
 		mkdirSync(join(home, dir), { recursive: true });
 	}
 	// A Mac whose browsers still run the self-hosted copy. Helium uninstalls an external extension,
-	// and deletes its data, when this file goes; earlier releases of `install` wrote it.
-	const release = join(home, ".local/share/sitegeist/extension");
+	// and deletes its data, when its External Extensions file goes. The file holds what the writer
+	// that `install` once had never wrote (another update URL, compact JSON), so a writer that came
+	// back would change it; the release folder's updates.xml is what turned that writer on.
+	const release = ".local/share/sitegeist/extension";
 	const seeded = new Map<string, Buffer>([
 		[
-			join(home, "Library/Application Support/net.imput.helium/External Extensions", `${PRODUCTION_ID}.json`),
-			Buffer.from(`${JSON.stringify({ external_update_url: `file://${join(release, "updates.xml")}` }, null, 2)}\n`),
+			`Library/Application Support/net.imput.helium/External Extensions/${PRODUCTION_ID}.json`,
+			Buffer.from(JSON.stringify({ external_update_url: "file:///Volumes/Archive/sitegeist/updates.xml" })),
 		],
-		[join(release, "updates.xml"), Buffer.from(`<gupdate><app appid="${PRODUCTION_ID}"><updatecheck version="1.2.378" /></app></gupdate>\n`)],
-		[join(release, "sitegeist-1.2.378.crx"), Buffer.from([0x43, 0x72, 0x32, 0x34, 3, 0, 0, 0])],
+		[`${release}/updates.xml`, Buffer.from(`<gupdate><app appid="${PRODUCTION_ID}"><updatecheck version="1.2.378" /></app></gupdate>\n`)],
+		[`${release}/sitegeist-1.2.378.crx`, Buffer.from([0x43, 0x72, 0x32, 0x34, 3, 0, 0, 0])],
 	]);
-	for (const [path, bytes] of seeded) {
-		mkdirSync(dirname(path), { recursive: true });
-		writeFileSync(path, bytes);
+	for (const [path, content] of seeded) {
+		mkdirSync(dirname(join(home, path)), { recursive: true });
+		writeFileSync(join(home, path), content);
 	}
 
+	// All install may write in this home: its launcher and the host manifest of the one browser folder
+	// it knows on this platform.
+	const browser = process.platform === "darwin" ? "Library/Application Support/net.imput.helium" : ".config/google-chrome";
+	const allowed = [".config/sitegeist/host", `${browser}/NativeMessagingHosts/ai.sitegeist.bridge.json`].sort();
+
 	for (const run of ["install()", "install({ force: true })"]) {
+		const before = files(home);
 		probe("production", home, run);
-		for (const [path, bytes] of seeded) assert.ok(readFileSync(path).equals(bytes), `${run} changed ${path}`);
+		const after = files(home);
+		assert.deepEqual(
+			[...before.keys()].filter((path) => !after.has(path)),
+			[],
+			`${run} removed files`,
+		);
+		const written = [...after].filter(([path, content]) => !before.get(path)?.equals(content)).map(([path]) => path);
+		for (const path of written) assert.ok(allowed.includes(path), `${run} wrote ${path}`);
+		for (const [path, content] of seeded) assert.ok(after.get(path)?.equals(content), `${run} changed ${path}`);
+		// The first install ran against this home: it wrote exactly the allowed files.
+		if (run === "install()") assert.deepEqual(written.sort(), allowed);
 	}
-	// The installs ran against this home: they wrote the host manifests beside the seeded files.
-	assert.ok([...snapshot(home).keys()].some((k) => k.endsWith("NativeMessagingHosts/ai.sitegeist.bridge.json")));
 });
 
 test("the dev pi extension has its own file, sockets and tool names", () => {
