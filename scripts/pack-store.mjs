@@ -8,8 +8,10 @@
 //   node scripts/pack-store.mjs [--dir <build>] [--out <dir>]              (default release/store)
 //   node scripts/pack-store.mjs --include-key <private-key.pem> --out <dir>
 //
-// Only the production channel goes to the store: a build under another channel's id
-// (src/channels.json) is refused, so a dev build is never uploaded as the store item.
+// Only the production build goes to the store: its manifest carries the store item's key, whose id
+// is production's in src/channels.json (static/manifest.chrome.json holds it, and the build checks
+// it). A build without a key, under another channel's key or under a key of no channel is refused,
+// so a dev or stray build is never uploaded as the store item.
 
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -29,9 +31,16 @@ const { values: args } = parseArgs({
 	},
 });
 const outDir = args.out ?? join(packageRoot, "release/store");
-const { channels } = readChannel(packageRoot, "production");
-const otherChannel = (id) =>
-	Object.entries(channels).find(([name, c]) => name !== "production" && c.extensionId === id)?.[0];
+const { channel: production, channels } = readChannel(packageRoot, "production");
+
+/** Why a build with this manifest id is not the store item's, or undefined when it is. */
+const notProduction = (id) => {
+	if (id === production.extensionId) return undefined;
+	if (!id) return `the manifest has no \`key\`, so this is not the production build (${production.extensionId})`;
+	const other = Object.entries(channels).find(([, c]) => c.extensionId === id)?.[0];
+	if (other) return `this is a ${other} build (${id})`;
+	return `the manifest key gives id ${id}, which is no channel's; the store item's is ${production.extensionId}`;
+};
 
 const listFiles = (dir) =>
 	readdirSync(dir).flatMap((name) => {
@@ -58,17 +67,14 @@ const buildZip = async (manifest, extraFiles = {}) => {
 const run = async () => {
 	const manifest = JSON.parse(readFileSync(join(args.dir, "manifest.json"), "utf8"));
 	const id = manifest.key ? extensionIdForKey(manifest.key) : undefined;
-	if (otherChannel(id))
-		throw new Error(
-			`this is a ${otherChannel(id)} build (${id}); the store takes the production build: npm run build`,
-		);
+	const refused = notProduction(id);
+	if (refused) throw new Error(`${refused}; the store takes the production build: npm run build`);
 	delete manifest.key;
 	delete manifest.update_url;
 	const extraFiles = {};
 	if (args["include-key"]) {
 		// key.pem fixes the store item's id for good, so it must be the key production builds use,
 		// and a zip holding it goes only where the caller asked (store-zip.sh: a temp folder).
-		if (!id) throw new Error("--include-key needs the manifest's `key` to check the id against");
 		if (!args.out) throw new Error("--include-key needs --out: the zip holds the private key");
 		const pem = readFileSync(args["include-key"], "utf8");
 		const publicKey = createPublicKey(createPrivateKey(pem)).export({ type: "spki", format: "der" });
