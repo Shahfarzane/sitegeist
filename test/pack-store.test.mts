@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -50,20 +50,64 @@ test("the store zip drops key and update_url, source maps, and adds no key.pem",
 	assert.equal(manifest.version, "1.2.3");
 });
 
-test("--include-key refuses a key that would give the item another id", () => {
-	const otherFile = join(work, "other.pem");
-	writeFileSync(otherFile, pem(newKey()));
-	const result = pack(dist, join(work, "wrong"), "--include-key", otherFile);
-	assert.notEqual(result.status, 0);
-	assert.match(result.stderr, /does not match the manifest key/);
+// --include-key (`store-zip.sh --first-upload`) succeeds only with the private half of the store item's
+// key, which no test holds. So these cases run the packer as it is, copied byte for byte into a
+// stand-in package root whose src/channels.json gives production the id of a key made here; the copy
+// resolves jszip through a link to this repo's node_modules.
+const repo = join(import.meta.dirname, "..");
+const firstKey = newKey();
+const idFor = (key: string) =>
+	[...createHash("sha256").update(Buffer.from(key, "base64")).digest("hex").slice(0, 32)]
+		.map((c) => String.fromCharCode(97 + Number.parseInt(c, 16)))
+		.join("");
+const standIn = join(work, "stand-in");
+mkdirSync(join(standIn, "scripts"), { recursive: true });
+mkdirSync(join(standIn, "src"), { recursive: true });
+for (const name of ["pack-store.mjs", "channel-build.mjs"]) copyFileSync(join(repo, "scripts", name), join(standIn, "scripts", name));
+writeFileSync(
+	join(standIn, "src/channels.json"),
+	JSON.stringify({ ...channels, production: { ...channels.production, extensionId: idFor(publicKey(firstKey)) } }),
+);
+symlinkSync(join(repo, "node_modules"), join(standIn, "node_modules"), "dir");
+const standInDist = build("stand-in-dist", publicKey(firstKey));
+const firstKeyFile = join(work, "first-key.pem");
+writeFileSync(firstKeyFile, pem(firstKey));
+const packStandIn = (out: string | undefined, keyFile: string) =>
+	spawnSync(
+		process.execPath,
+		[join(standIn, "scripts/pack-store.mjs"), "--dir", standInDist, ...(out ? ["--out", out] : []), "--include-key", keyFile],
+		{ encoding: "utf8" },
+	);
+
+test("--include-key puts the matching private key at the zip root as key.pem", async () => {
+	const out = join(work, "first");
+	const result = packStandIn(out, firstKeyFile);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stdout.trim(), join(out, "sitegeist-1.2.3.zip"));
+	const zip = await read(result.stdout.trim());
+	assert.deepEqual(Object.keys(zip.files).sort(), ["background.js", "key.pem", "manifest.json"]);
+	assert.equal(await zip.file("key.pem")!.async("string"), pem(firstKey));
+	const manifest = JSON.parse(await zip.file("manifest.json")!.async("string"));
+	assert.equal(manifest.key, undefined);
+	assert.equal(manifest.update_url, undefined);
 });
 
-test("--include-key refuses to write the key without an explicit --out", () => {
-	const keyFile = join(work, "key.pem");
-	writeFileSync(keyFile, pem(newKey()));
-	const result = pack(dist, undefined, "--include-key", keyFile);
+test("--include-key refuses a key that would give the item another id, and writes no zip", () => {
+	const otherFile = join(work, "other.pem");
+	writeFileSync(otherFile, pem(newKey()));
+	const out = join(work, "wrong");
+	const result = packStandIn(out, otherFile);
+	assert.notEqual(result.status, 0);
+	assert.match(result.stderr, /does not match the manifest key/);
+	assert.ok(!existsSync(out), `${out} was written`);
+});
+
+test("--include-key refuses to write the key without an explicit --out, and writes no zip", () => {
+	const result = packStandIn(undefined, firstKeyFile);
 	assert.notEqual(result.status, 0);
 	assert.match(result.stderr, /needs --out/);
+	// Without --out the packer writes to release/store in its package root.
+	assert.ok(!existsSync(join(standIn, "release")), "a zip was written to release/store");
 });
 
 // Only the production build goes to the store; each refusal writes nothing.
