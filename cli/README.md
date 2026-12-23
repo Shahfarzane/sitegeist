@@ -74,11 +74,11 @@ omp: add an MCP server entry that runs `sitegeist mcp`.
 To keep `sitegeist mcp` out of sessions that never use the browser, declare it inline in a
 user subagent instead of with `claude mcp add`. The server starts when the subagent runs and
 stops when it finishes, and the main conversation carries no sitegeist tools. Repeated runs in
-one chat share a tab group (keyed on `CLAUDE_CODE_SESSION_ID`). `~/.claude/agents/sitegeist-browser.md`:
+one chat share a tab group (keyed on `CLAUDE_CODE_SESSION_ID`). `~/.claude/agents/control-browser.md`:
 
 ```markdown
 ---
-name: sitegeist-browser
+name: control-browser
 description: Drives the user's real browser through sitegeist. Use when the user asks for sitegeist or their own browser.
 tools: mcp__sitegeist
 mcpServers:
