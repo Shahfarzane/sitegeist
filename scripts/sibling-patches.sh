@@ -14,8 +14,9 @@ PARENT="$(dirname "$ROOT")"
 # shellcheck source=siblings.conf
 source "$ROOT/scripts/siblings.conf"
 
-mini_lit_diff() { git -C "$PARENT/mini-lit" diff "$MINI_LIT_TAG" HEAD -- . ':(exclude)package-lock.json' ':(exclude)**/package-lock.json'; }
-pi_diff() { git -C "$PARENT/pi-mono" diff "$PI_TAG" HEAD -- . ':(exclude)package-lock.json' ':(exclude)**/package-lock.json'; }
+# The patches are compared as text, so the diff style is fixed here, whatever the user's git config says.
+mini_lit_diff() { git -C "$PARENT/mini-lit" -c diff.algorithm=myers diff "$MINI_LIT_TAG" HEAD -- . ':(exclude)package-lock.json' ':(exclude)**/package-lock.json'; }
+pi_diff() { git -C "$PARENT/pi-mono" -c diff.algorithm=myers diff "$PI_TAG" HEAD -- . ':(exclude)package-lock.json' ':(exclude)**/package-lock.json'; }
 
 # A fork checkout has commits on top of the tag; a patched upstream clone does not.
 is_fork() { [ -d "$PARENT/$1/.git" ] || [ -f "$PARENT/$1/.git" ] && [ "$(git -C "$PARENT/$1" rev-parse HEAD)" != "$(git -C "$PARENT/$1" rev-parse "$2^{commit}")" ]; }
