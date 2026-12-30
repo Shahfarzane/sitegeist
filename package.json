@@ -13,10 +13,10 @@
 		"package:store": "scripts/store-zip.sh",
 		"publish:store": "scripts/store-publish.sh publish",
 		"dev": "concurrently -n \"build,css,server\" -c \"blue,green,yellow\" \"SITEGEIST_CHANNEL=dev node ./scripts/build.mjs --watch\" \"tailwindcss -i ./src/app.css -o ./dist-chrome-dev/app.css --watch\" \"node ./scripts/dev-server.mjs\"",
-		"typecheck": "tsc --noEmit",
+		"typecheck": "tsrs --noEmit",
 		"test": "node --import tsx --test test/*.test.mts",
 		"test:e2e": "node --test --test-concurrency=1 scripts/e2e/*.e2e.mjs",
-		"check": "biome check --write . && tsc --noEmit && cd site && npm run check",
+		"check": "biome check --write . && tsrs --noEmit && cd site && npm run check",
 		"prepare": "husky"
 	},
 	"dependencies": {
@@ -51,7 +51,7 @@
 		"concurrently": "^10.0.7",
 		"esbuild": "^0.28.2",
 		"husky": "^9.1.7",
-		"typescript": "^7.0.2",
+		"tsrs": "^7.1.0",
 		"ws": "^8.23.0"
 	}
 }

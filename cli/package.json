@@ -15,7 +15,7 @@
 	"scripts": {
 		"build": "node scripts/build.mjs",
 		"build:dev": "SITEGEIST_CHANNEL=dev node scripts/build.mjs",
-		"typecheck": "tsc --noEmit",
+		"typecheck": "tsrs --noEmit",
 		"test": "node --import tsx --no-warnings --test src/*.test.ts",
 		"check": "npm run typecheck && npm test && npm run build",
 		"prepublishOnly": "npm run build"
@@ -32,6 +32,6 @@
 		"@types/node": "^26.6.6",
 		"esbuild": "^0.28.2",
 		"tsx": "^4.23.15",
-		"typescript": "^7.0.2"
+		"tsrs": "^7.1.0"
 	}
 }

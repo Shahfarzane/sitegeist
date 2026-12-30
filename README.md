@@ -298,7 +298,7 @@ node scripts/e2e/screens.mjs <output-dir> [width]   # the panel's screens at sid
 ## Checks
 
 ```bash
-./check.sh        # biome + tsc for the extension and the site
+./check.sh        # biome + tsrs for the extension and the site
 (cd cli && npm run check)
 ```
 
